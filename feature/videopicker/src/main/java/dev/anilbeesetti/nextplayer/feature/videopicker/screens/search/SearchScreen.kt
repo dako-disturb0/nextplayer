@@ -5,17 +5,21 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
@@ -58,10 +62,12 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import dev.anilbeesetti.nextplayer.core.domain.MediaHolder
 import dev.anilbeesetti.nextplayer.core.domain.SearchResults
 import dev.anilbeesetti.nextplayer.core.model.ApplicationPreferences
 import dev.anilbeesetti.nextplayer.core.model.Folder
+import dev.anilbeesetti.nextplayer.core.model.IptvChannel
 import dev.anilbeesetti.nextplayer.core.model.MediaLayoutMode
 import dev.anilbeesetti.nextplayer.core.model.Video
 import dev.anilbeesetti.nextplayer.core.ui.R
@@ -80,6 +86,7 @@ fun SearchRoute(
     viewModel: SearchViewModel = hiltViewModel(),
     onPlayVideo: (uri: Uri) -> Unit,
     onFolderClick: (folderPath: String) -> Unit,
+    onPlayChannel: (IptvChannel) -> Unit,
     onNavigateUp: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.RESUMED)
@@ -89,6 +96,7 @@ fun SearchRoute(
         onNavigateUp = onNavigateUp,
         onFolderClick = onFolderClick,
         onVideoClick = onPlayVideo,
+        onChannelClick = onPlayChannel,
         onEvent = viewModel::onEvent,
     )
 }
@@ -100,6 +108,7 @@ internal fun SearchScreen(
     onNavigateUp: () -> Unit = {},
     onFolderClick: (String) -> Unit = {},
     onVideoClick: (Uri) -> Unit = {},
+    onChannelClick: (IptvChannel) -> Unit = {},
     onEvent: (SearchUiEvent) -> Unit = {},
 ) {
     val focusRequester = remember { FocusRequester() }
@@ -205,6 +214,7 @@ internal fun SearchScreen(
                         contentPadding = updatedScaffoldPadding,
                         onFolderClick = onFolderClick,
                         onVideoClick = onVideoClick,
+                        onChannelClick = onChannelClick,
                     )
                 }
             }
@@ -367,6 +377,7 @@ private fun SearchResultsContent(
     contentPadding: PaddingValues = PaddingValues(),
     onFolderClick: (String) -> Unit,
     onVideoClick: (Uri) -> Unit,
+    onChannelClick: (IptvChannel) -> Unit,
 ) {
     var restoredFocusKey by rememberSaveable { mutableStateOf<String?>(null) }
     AnimatedVisibility(
@@ -410,22 +421,114 @@ private fun SearchResultsContent(
                 }
             }
         } else {
-            MediaView(
-                recentlyPlayedVideo = null,
-                recentlyPlayedFolder = null,
-                mediaHolder = MediaHolder(
-                    videos = searchResults.videos,
-                    folders = searchResults.folders,
-                ),
-                preferences = preferences,
-                restoredFocusKey = restoredFocusKey,
-                onItemFocused = { restoredFocusKey = it },
-                onFolderClick = onFolderClick,
-                onVideoClick = onVideoClick,
-                showHeaders = true,
-                contentPadding = contentPadding,
-            )
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (searchResults.channels.isNotEmpty()) {
+                    ChannelResultsRow(
+                        channels = searchResults.channels,
+                        onChannelClick = onChannelClick,
+                    )
+                }
+                // MediaView already owns a scrolling grid, so give it the remaining space rather
+                // than nesting it in another scroll container.
+                Box(modifier = Modifier.weight(1f)) {
+                    MediaView(
+                        recentlyPlayedVideo = null,
+                        recentlyPlayedFolder = null,
+                        mediaHolder = MediaHolder(
+                            videos = searchResults.videos,
+                            folders = searchResults.folders,
+                        ),
+                        preferences = preferences,
+                        restoredFocusKey = restoredFocusKey,
+                        onItemFocused = { restoredFocusKey = it },
+                        onFolderClick = onFolderClick,
+                        onVideoClick = onVideoClick,
+                        showHeaders = true,
+                        contentPadding = contentPadding,
+                    )
+                }
+            }
         }
+    }
+}
+
+/** Horizontal carousel of matching IPTV channels, shown above the video/folder grid. */
+@Composable
+private fun ChannelResultsRow(
+    channels: List<IptvChannel>,
+    onChannelClick: (IptvChannel) -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        ListSectionTitle(
+            text = stringResource(R.string.iptv_channels),
+            contentPadding = PaddingValues(start = 16.dp, top = 12.dp, bottom = 8.dp),
+        )
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            items(
+                items = channels,
+                key = { "channel_${it.id}" },
+            ) { channel ->
+                ChannelResultCard(
+                    channel = channel,
+                    onClick = { onChannelClick(channel) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChannelResultCard(
+    channel: IptvChannel,
+    onClick: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .width(96.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .clip(RoundedCornerShape(12.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (channel.logoUrl != null) {
+                AsyncImage(
+                    model = channel.logoUrl,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(MaterialTheme.colorScheme.secondaryContainer),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = NextIcons.LiveTv,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                        modifier = Modifier.size(32.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.size(6.dp))
+        Text(
+            text = channel.name,
+            style = MaterialTheme.typography.labelSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 

@@ -21,7 +21,7 @@ fun EntryProviderScope<NavKey>.iptvNavGraph(
     )
 }
 
-private fun Context.playChannel(channel: IptvChannel) {
+internal fun Context.playChannel(channel: IptvChannel) {
     val intent = Intent(this, PlayerActivity::class.java).apply {
         action = Intent.ACTION_VIEW
         data = channel.url.toUri()

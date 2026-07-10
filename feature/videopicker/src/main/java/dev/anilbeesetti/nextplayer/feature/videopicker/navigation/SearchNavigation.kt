@@ -4,6 +4,7 @@ import android.net.Uri
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
+import dev.anilbeesetti.nextplayer.core.model.IptvChannel
 import dev.anilbeesetti.nextplayer.feature.videopicker.screens.search.SearchRoute
 import kotlinx.serialization.Serializable
 
@@ -18,12 +19,14 @@ fun EntryProviderScope<NavKey>.searchEntry(
     onNavigateUp: () -> Unit,
     onPlayVideo: (uri: Uri) -> Unit,
     onFolderClick: (folderPath: String) -> Unit,
+    onPlayChannel: (channel: IptvChannel) -> Unit,
 ) {
     entry<SearchRoute> {
         SearchRoute(
             onPlayVideo = onPlayVideo,
             onNavigateUp = onNavigateUp,
             onFolderClick = onFolderClick,
+            onPlayChannel = onPlayChannel,
         )
     }
 }

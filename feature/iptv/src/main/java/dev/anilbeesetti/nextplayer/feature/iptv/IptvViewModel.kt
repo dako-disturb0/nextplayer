@@ -4,15 +4,19 @@ import androidx.compose.runtime.Stable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dev.anilbeesetti.nextplayer.core.common.Dispatcher
+import dev.anilbeesetti.nextplayer.core.common.NextDispatchers
 import dev.anilbeesetti.nextplayer.core.data.repository.ImportResult
 import dev.anilbeesetti.nextplayer.core.data.repository.IptvRepository
 import dev.anilbeesetti.nextplayer.core.model.IptvChannel
 import dev.anilbeesetti.nextplayer.core.model.IptvPlaylist
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -21,27 +25,42 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class IptvViewModel @Inject constructor(
     private val iptvRepository: IptvRepository,
+    @Dispatcher(NextDispatchers.Default) private val defaultDispatcher: CoroutineDispatcher,
 ) : ViewModel() {
 
     private val selectedPlaylistId = MutableStateFlow<Long?>(null)
 
     private val uiStateInternal = MutableStateFlow(IptvUiState())
 
-    val uiState = combine(
-        iptvRepository.observePlaylists(),
+    /**
+     * Building [ChannelListItem]s (quality-variant grouping + name parsing) is O(channels) and can
+     * churn through tens of thousands of entries, so it runs on [defaultDispatcher] via [flowOn] —
+     * off the main thread — to keep the list from freezing when a big playlist is opened. It only
+     * recomputes when the channels or the selected playlist actually change, not on [isImporting]
+     * toggles.
+     */
+    private val channelItems = combine(
         iptvRepository.observeAllChannels(),
         selectedPlaylistId,
-        uiStateInternal,
-    ) { playlists, channels, selectedId, internal ->
+    ) { channels, selectedId ->
         val visibleChannels = if (selectedId == null) {
             channels
         } else {
             channels.filter { it.playlistId == selectedId }
         }
+        visibleChannels.toChannelListItems()
+    }.flowOn(defaultDispatcher)
+
+    val uiState = combine(
+        iptvRepository.observePlaylists(),
+        channelItems,
+        selectedPlaylistId,
+        uiStateInternal,
+    ) { playlists, channels, selectedId, internal ->
         internal.copy(
             playlists = playlists,
             selectedPlaylistId = selectedId,
-            channels = visibleChannels.toChannelListItems(),
+            channels = channels,
             isEmpty = playlists.isEmpty(),
         )
     }.stateIn(
