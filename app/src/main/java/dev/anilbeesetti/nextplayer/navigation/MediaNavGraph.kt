@@ -36,6 +36,7 @@ fun EntryProviderScope<NavKey>.mediaNavGraph(
         onNavigateUp = { backStack.removeLastOrNull() },
         onPlayVideo = { uri -> context.startPlayback(listOf(uri)) },
         onFolderClick = backStack::navigateToMediaPickerScreen,
+        onPlayChannel = { channel -> context.playChannel(channel) },
     )
 
     vaultEntry(

@@ -2,7 +2,9 @@ package dev.anilbeesetti.nextplayer.core.domain
 
 import dev.anilbeesetti.nextplayer.core.common.Dispatcher
 import dev.anilbeesetti.nextplayer.core.common.NextDispatchers
+import dev.anilbeesetti.nextplayer.core.data.repository.IptvRepository
 import dev.anilbeesetti.nextplayer.core.model.Folder
+import dev.anilbeesetti.nextplayer.core.model.IptvChannel
 import dev.anilbeesetti.nextplayer.core.model.Video
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineDispatcher
@@ -14,17 +16,19 @@ import kotlinx.coroutines.flow.flowOn
 data class SearchResults(
     val folders: List<Folder> = emptyList(),
     val videos: List<Video> = emptyList(),
+    val channels: List<IptvChannel> = emptyList(),
 ) {
     val isEmpty: Boolean
-        get() = folders.isEmpty() && videos.isEmpty()
+        get() = folders.isEmpty() && videos.isEmpty() && channels.isEmpty()
 
     val totalCount: Int
-        get() = folders.size + videos.size
+        get() = folders.size + videos.size + channels.size
 }
 
 class SearchMediaUseCase @Inject constructor(
     private val getSortedVideosUseCase: GetSortedVideosUseCase,
     private val getSortedFoldersUseCase: GetSortedFoldersUseCase,
+    private val iptvRepository: IptvRepository,
     @Dispatcher(NextDispatchers.Default) private val defaultDispatcher: CoroutineDispatcher,
 ) {
 
@@ -37,7 +41,8 @@ class SearchMediaUseCase @Inject constructor(
         return combine(
             getSortedVideosUseCase(),
             getSortedFoldersUseCase(),
-        ) { videos, folders ->
+            iptvRepository.observeAllChannels(),
+        ) { videos, folders, channels ->
             val searchMatcher = SearchMatcher(normalizedQuery)
 
             // Score and filter folders
@@ -51,9 +56,15 @@ class SearchMediaUseCase @Inject constructor(
                 if (score > 0) video to score else null
             }.sortedByDescending { it.second }.map { it.first }
 
+            val scoredChannels = channels.mapNotNull { channel ->
+                val score = searchMatcher.calculateScore(channel.name, channel.groupTitle.orEmpty())
+                if (score > 0) channel to score else null
+            }.sortedByDescending { it.second }.map { it.first }
+
             SearchResults(
                 folders = scoredFolders,
                 videos = scoredVideos,
+                channels = scoredChannels,
             )
         }.flowOn(defaultDispatcher)
     }
