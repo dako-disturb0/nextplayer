@@ -122,17 +122,23 @@ class MediaStoreMediaService @Inject constructor(
         val selectionArgs = if (folderPath == null) null else arrayOf("${folderPath.escapeLike()}/%")
         val sortOrder = "${MediaStore.Video.Media.DISPLAY_NAME} ASC"
 
-        context.contentResolver.query(
-            VIDEO_COLLECTION_URI,
-            VIDEO_PROJECTION,
-            selection,
-            selectionArgs,
-            sortOrder,
-        )?.use { cursor ->
-            while (cursor.moveToNext()) {
-                val video = cursor.toMediaVideo() ?: continue
-                mediaVideos.add(video)
+        try {
+            context.contentResolver.query(
+                VIDEO_COLLECTION_URI,
+                VIDEO_PROJECTION,
+                selection,
+                selectionArgs,
+                sortOrder,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val video = cursor.toMediaVideo() ?: continue
+                    mediaVideos.add(video)
+                }
             }
+        } catch (e: SecurityException) {
+            // Storage permission not (yet) granted — e.g. before the user accepts the runtime
+            // prompt on Android 6–12. Return what we have; the picker re-queries once granted.
+            e.printStackTrace()
         }
         return@withContext mediaVideos
     }
